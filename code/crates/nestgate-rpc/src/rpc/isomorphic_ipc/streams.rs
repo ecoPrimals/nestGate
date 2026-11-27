@@ -239,6 +239,8 @@ mod tests {
     async fn connect_transport_mesh_relay_no_coordinator() {
         temp_env::async_with_vars(
             [
+                ("RELAY_PROVIDER_SOCKET", None::<&str>),
+                ("BIOMEOS_DISCOVERY_SOCKET", None::<&str>),
                 ("ECOSYSTEM_IPC_SOCKET", None::<&str>),
                 ("BIOMEOS_IPC_SOCKET", None::<&str>),
                 ("ECOSYSTEM_SOCKET_DIR", None::<&str>),

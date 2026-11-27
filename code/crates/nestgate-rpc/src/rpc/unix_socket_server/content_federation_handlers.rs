@@ -175,7 +175,7 @@ pub async fn content_replicate(params: Option<&Value>, state: &StorageState) -> 
     let target = params["target"].as_str().ok_or_else(|| {
         NestGateError::invalid_input_with_field(
             "target",
-            "target required: socket path or tcp://host:port of remote nestgate",
+            "target required: socket path, tcp://host:port or mesh://<gate> of remote nestgate",
         )
     })?;
 
@@ -348,7 +348,7 @@ pub async fn content_replicate_pull(params: Option<&Value>, state: &StorageState
     let source = params["source"].as_str().ok_or_else(|| {
         NestGateError::invalid_input_with_field(
             "source",
-            "source required: socket path or tcp://host:port of remote nestgate",
+            "source required: socket path, tcp://host:port or mesh://<gate> of remote nestgate",
         )
     })?;
 

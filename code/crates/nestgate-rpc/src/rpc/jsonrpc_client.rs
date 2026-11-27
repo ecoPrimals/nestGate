@@ -70,8 +70,12 @@ use tracing::{debug, warn};
 use nestgate_types::error::{ErrorContextExt, NestGateError, Result};
 
 use super::isomorphic_ipc::TransportStream;
+use super::mesh_relay::{self, RELAY_CALL_TIMEOUT, RELAY_METHOD, RelayRoute};
 
 type IpcStream = TransportStream;
+
+/// How long a call on a direct connection may take.
+const DIRECT_CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// JSON-RPC 2.0 request.
 ///
@@ -128,6 +132,9 @@ pub struct JsonRpcClient {
     next_id: u64,
     /// Request timeout
     timeout: Duration,
+    /// Set when the connection is to this gate's relay provider: every call is carried
+    /// to the gate this names (see [`mesh_relay`]).
+    relay: Option<RelayRoute>,
 }
 
 impl JsonRpcClient {
@@ -145,13 +152,22 @@ impl JsonRpcClient {
     /// Connect via an ecosystem-standard [`TransportEndpoint`](nestgate_types::TransportEndpoint).
     ///
     /// Routes UDS and TCP endpoints through the transport abstraction layer.
-    /// `MeshRelay` endpoints are not yet supported (requires relay capability negotiation).
+    /// A `MeshRelay` endpoint connects to the relay provider on this gate, and every
+    /// [`Self::call`] is then carried by it to the gate the endpoint names
+    /// (see [`mesh_relay`]): the caller uses the client exactly as on a direct connection.
     ///
     /// # Errors
     ///
-    /// Returns error if the connection fails or the transport variant is unsupported.
+    /// Returns error if the connection fails, or a relayed endpoint names no usable gate.
     pub async fn connect_transport(endpoint: &nestgate_types::TransportEndpoint) -> Result<Self> {
         debug!("JSON-RPC client connecting via transport: {endpoint}");
+
+        let relay = match endpoint {
+            nestgate_types::TransportEndpoint::MeshRelay { peer_id, .. } => {
+                Some(RelayRoute::new(peer_id)?)
+            }
+            _ => None,
+        };
 
         let stream = super::isomorphic_ipc::connect_transport(endpoint)
             .await
@@ -160,7 +176,12 @@ impl JsonRpcClient {
         Ok(Self {
             stream: Some(BufReader::new(stream)),
             next_id: 1,
-            timeout: Duration::from_secs(5),
+            timeout: if relay.is_some() {
+                RELAY_CALL_TIMEOUT
+            } else {
+                DIRECT_CALL_TIMEOUT
+            },
+            relay,
         })
     }
 
@@ -244,6 +265,21 @@ impl JsonRpcClient {
     /// # }
     /// ```
     pub async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        let Some(route) = self.relay.as_ref() else {
+            return self.exchange(method, params).await;
+        };
+        debug!(
+            "JSON-RPC relayed call: {} via gate {}",
+            method,
+            route.gate()
+        );
+        let carried = route.wrap(method, params);
+        let answer = self.exchange(RELAY_METHOD, carried).await?;
+        mesh_relay::unwrap_answer(answer)
+    }
+
+    /// Send one request on the connection and read its answer.
+    async fn exchange(&mut self, method: &str, params: Value) -> Result<Value> {
         let br = self
             .stream
             .as_mut()
@@ -360,7 +396,8 @@ impl JsonRpcClient {
         Self {
             stream: Some(stream),
             next_id: 1,
-            timeout: Duration::from_secs(5),
+            timeout: DIRECT_CALL_TIMEOUT,
+            relay: None,
         }
     }
 
@@ -388,7 +425,8 @@ impl JsonRpcClient {
         Self {
             stream: Some(BufReader::new(TransportStream::Unix(stream))),
             next_id: 1,
-            timeout: Duration::from_secs(5),
+            timeout: DIRECT_CALL_TIMEOUT,
+            relay: None,
         }
     }
 }

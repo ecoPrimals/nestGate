@@ -76,6 +76,7 @@ pub mod gossip_events;
 pub(crate) mod http_provider;
 pub mod ipc_protocol;
 pub mod jsonrpc_client;
+pub mod mesh_relay;
 pub mod metadata_backend;
 pub(crate) mod method_gate;
 #[cfg(any(feature = "dev-stubs", test))]

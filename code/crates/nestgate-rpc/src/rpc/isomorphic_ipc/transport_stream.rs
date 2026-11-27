@@ -243,10 +243,10 @@ impl fmt::Display for TransportListener {
 ///
 /// This is the ecosystem-standard outbound connect function.
 ///
-/// For `MeshRelay` endpoints, the coordinator socket is resolved via standard
-/// discovery env vars and the connection is established to the coordinator,
-/// which proxies the mesh-relayed traffic. Callers should send an `ipc.relay`
-/// handshake after connecting to bind the stream to the target peer/capability.
+/// For `MeshRelay` endpoints the connection is made to the relay provider on this
+/// gate (see [`crate::rpc::mesh_relay`]), or failing that to the ecosystem
+/// coordinator socket. The stream is not bound to the peer: each request names its
+/// gate, which is what [`crate::rpc::JsonRpcClient`] does for a relayed endpoint.
 ///
 /// # Errors
 ///
@@ -284,36 +284,51 @@ pub async fn connect_transport(
             peer_id,
             capability,
         } => {
-            debug!("MeshRelay connect: resolving coordinator for {peer_id}/{capability}");
-            let coordinator = discover_coordinator_socket_for_relay().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "MeshRelay transport ({peer_id}/{capability}) requires the ecosystem \
-                     coordinator, but no coordinator socket was discovered"
-                )
-            })?;
-
-            debug!(
-                "MeshRelay: connecting to coordinator at {} for relay to {peer_id}/{capability}",
-                coordinator.display()
-            );
-
-            #[cfg(unix)]
-            {
-                let stream = UnixStream::connect(&coordinator).await.map_err(|e| {
+            debug!("MeshRelay connect: resolving relay provider for {peer_id}/{capability}");
+            let provider = crate::rpc::mesh_relay::discover_relay_provider()
+                .or_else(|| discover_coordinator_socket_for_relay().map(EP::uds))
+                .ok_or_else(|| {
                     anyhow::anyhow!(
-                        "MeshRelay coordinator connect to {}: {e}",
-                        coordinator.display()
+                        "MeshRelay transport ({peer_id}/{capability}) requires this gate's \
+                         relay provider or the ecosystem coordinator, but neither was discovered"
                     )
                 })?;
-                Ok(TransportStream::Unix(stream))
-            }
-            #[cfg(not(unix))]
-            {
-                Err(anyhow::anyhow!(
-                    "MeshRelay coordinator connection requires UDS (not available on this platform)"
-                ))
-            }
+
+            debug!("MeshRelay: connecting to {provider} for relay to {peer_id}/{capability}");
+            connect_relay_provider(&provider).await
         }
+    }
+}
+
+/// Connect to the relay provider on this gate: a local socket or a TCP port.
+async fn connect_relay_provider(
+    provider: &nestgate_types::TransportEndpoint,
+) -> anyhow::Result<TransportStream> {
+    use nestgate_types::TransportEndpoint as EP;
+
+    match provider {
+        EP::Tcp { host, port } => {
+            let addr = format!("{host}:{port}");
+            let stream = TcpStream::connect(&addr)
+                .await
+                .map_err(|e| anyhow::anyhow!("MeshRelay provider connect to {addr}: {e}"))?;
+            Ok(TransportStream::Tcp(stream))
+        }
+        #[cfg(unix)]
+        EP::Uds { path } => {
+            let stream = UnixStream::connect(path).await.map_err(|e| {
+                anyhow::anyhow!("MeshRelay provider connect to {}: {e}", path.display())
+            })?;
+            Ok(TransportStream::Unix(stream))
+        }
+        #[cfg(not(unix))]
+        EP::Uds { path } => Err(anyhow::anyhow!(
+            "MeshRelay provider at {} is a Unix socket (not available on this platform)",
+            path.display()
+        )),
+        EP::MeshRelay { .. } => Err(anyhow::anyhow!(
+            "MeshRelay provider cannot itself be a relayed endpoint"
+        )),
     }
 }
 
@@ -437,6 +452,8 @@ mod tests {
     async fn connect_transport_mesh_relay_no_coordinator() {
         temp_env::async_with_vars(
             [
+                ("RELAY_PROVIDER_SOCKET", None::<&str>),
+                ("BIOMEOS_DISCOVERY_SOCKET", None::<&str>),
                 ("ECOSYSTEM_IPC_SOCKET", None::<&str>),
                 ("BIOMEOS_IPC_SOCKET", None::<&str>),
                 ("ECOSYSTEM_SOCKET_DIR", None::<&str>),

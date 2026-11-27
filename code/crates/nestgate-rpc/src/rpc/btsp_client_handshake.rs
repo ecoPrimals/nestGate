@@ -246,6 +246,12 @@ pub async fn perform_client_handshake(
 ///
 /// Returns an error if the connection or handshake fails.
 pub async fn connect_with_btsp(endpoint: &TransportEndpoint) -> Result<JsonRpcClient> {
+    // A relayed endpoint is reached through the relay provider on this gate. BTSP binds
+    // one stream between two peers and there is no such stream to the far gate here: the
+    // provider makes the network hop and proves this gate's membership on it.
+    if endpoint.is_relayed() {
+        return JsonRpcClient::connect_transport(endpoint).await;
+    }
     if is_btsp_required() {
         let (_session, buf_reader) = perform_client_handshake(endpoint).await?;
         Ok(JsonRpcClient::from_btsp_stream(buf_reader))

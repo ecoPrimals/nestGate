@@ -175,6 +175,51 @@ fn parse_federation_target_tcp() {
 }
 
 #[test]
+fn parse_federation_target_mesh_names_a_gate() {
+    for target in ["mesh://east-gate", "mesh://east-gate/"] {
+        let ep = parse_federation_target(target).unwrap();
+        assert!(
+            matches!(ep, nestgate_types::TransportEndpoint::MeshRelay { ref peer_id, ref capability } if peer_id == "east-gate" && capability == "content"),
+            "{target} parsed as {ep}"
+        );
+    }
+}
+
+#[test]
+fn parse_federation_target_mesh_refuses_an_address_or_no_name() {
+    for target in [
+        "mesh://",
+        "mesh://192.0.2.10:7700",
+        "mesh://east/gate",
+        "mesh://east gate",
+    ] {
+        assert!(
+            parse_federation_target(target).is_err(),
+            "{target} should be refused"
+        );
+    }
+}
+
+#[tokio::test]
+async fn send_jsonrpc_mesh_without_a_relay_provider_errors() {
+    temp_env::async_with_vars(
+        [
+            ("RELAY_PROVIDER_SOCKET", None::<&str>),
+            ("BIOMEOS_DISCOVERY_SOCKET", None),
+            ("ECOSYSTEM_IPC_SOCKET", None),
+            ("BIOMEOS_IPC_SOCKET", None),
+            ("ECOSYSTEM_SOCKET_DIR", None),
+            ("BIOMEOS_SOCKET_DIR", None),
+        ],
+        async {
+            let result = send_jsonrpc("mesh://east-gate", "content.exists", json!({})).await;
+            assert!(result.is_err());
+        },
+    )
+    .await;
+}
+
+#[test]
 fn parse_federation_target_tcp_bad_port_errors() {
     let result = parse_federation_target("tcp://host:notaport");
     assert!(result.is_err());

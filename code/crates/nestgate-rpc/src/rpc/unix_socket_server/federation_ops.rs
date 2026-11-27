@@ -22,6 +22,13 @@ use tracing::debug;
 use super::storage_paths::ensure_parent_dirs;
 use crate::rpc::btsp_client_handshake::connect_with_btsp;
 use crate::rpc::jsonrpc_client::JsonRpcClient;
+use crate::rpc::mesh_relay;
+
+/// Scheme of a federation target that names a peer gate rather than an address.
+const MESH_SCHEME: &str = "mesh://";
+
+/// Capability domain a federation peer serves (what the relayed endpoint is for).
+const FEDERATION_CAPABILITY_DOMAIN: &str = "content";
 
 /// Run `git ls-remote` and compare with the local HEAD.
 pub(super) async fn fetch_head_refs(repo_path: &str, remote: &str, branch: &str) -> Result<Value> {
@@ -233,7 +240,9 @@ pub(super) async fn sync_repo(
 /// the same connection. Uses BTSP when the ecosystem requires it
 /// (`is_btsp_required()`), otherwise connects plainly.
 ///
-/// Accepts socket paths (UDS) or `tcp://host:port` strings.
+/// Accepts socket paths (UDS), `tcp://host:port` strings, or `mesh://<gate>`: a peer
+/// gate by name, reached through the relay provider on this gate (no address, and no
+/// connection of `NestGate`'s own to the other gate).
 pub(super) async fn connect_federation(target: &str) -> Result<JsonRpcClient> {
     let endpoint = parse_federation_target(target)?;
     connect_with_btsp(&endpoint).await
@@ -251,10 +260,18 @@ pub(super) async fn send_jsonrpc(target: &str, method: &str, params: Value) -> R
 
 /// Parse a federation target string into a [`TransportEndpoint`].
 ///
+/// - `mesh://<gate>` → mesh relay endpoint (the gate by name, through the relay provider)
 /// - `tcp://host:port` → TCP endpoint
 /// - anything else → UDS endpoint (socket path)
 fn parse_federation_target(target: &str) -> Result<TransportEndpoint> {
-    if let Some(addr) = target.strip_prefix("tcp://") {
+    if let Some(gate) = target.strip_prefix(MESH_SCHEME) {
+        let gate = gate.trim_end_matches('/');
+        mesh_relay::validate_gate_name(gate)?;
+        Ok(TransportEndpoint::mesh_relay(
+            gate,
+            FEDERATION_CAPABILITY_DOMAIN,
+        ))
+    } else if let Some(addr) = target.strip_prefix("tcp://") {
         let (host, port_str) = addr.rsplit_once(':').ok_or_else(|| {
             NestGateError::internal(format!(
                 "invalid tcp:// federation target (expected host:port): {target}"
