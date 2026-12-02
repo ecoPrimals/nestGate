@@ -1,0 +1,1000 @@
+  to use synchronous `ureq` inside `tokio::task::spawn_blocking`. Verified: `cargo tree -i ring`
+  returns "did not match any packages"; `cargo deny check bans` PASS.
+- **Clippy zero warnings**: Fixed 18 warnings — doc backticks for primal names (`NestGate`,
+  `BearDog`), `_workspace_id` underscore binding, `unwrap_or` → `unwrap_or_else` for lazy
+  evaluation, added `# Errors` doc section and `#[expect(clippy::too_many_lines)]` for BTSP
+  handshake, removed unit let-binding
+- **Dead code removed**: `if false` stub + unused `request_data` in `optimization.rs` (18 lines);
+  deleted unwired `ai_first_example_coverage_boost.rs` (435 lines, no `mod` declaration);
+  evolved `#[allow(dead_code)]` → `#[expect(dead_code)]` in BTSP `ClientHello.version`
+- **Doc link fixed**: `production_placeholders.rs` referenced private module
+  `nestgate_zfs::pool::operations` — changed to plain text (module is `mod`, not `pub mod`)
+- **Root docs refreshed**: README.md, STATUS.md, CONTEXT.md, DOCUMENTATION_INDEX.md updated
+  with NG-08 resolution, ureq migration, zero-warning clippy status, current dates
+- **Audits completed (no changes needed)**: coverage-boost files (all `#[cfg(test)]` gated),
+  ORC license (correctly absent per LICENSING.md), hardcoded network (test-only; production
+  uses `from_env()`), production mocks (all properly gated), zero-copy RPC (serde wire-type
+  constraint), large files (max 777 lines, clean structure)
+- **wateringHole handoffs**: PORTABILITY_DEBT NG-08 marked RESOLVED; PRIMAL_GAPS.md updated
+- Validation: `cargo fmt --check` PASS, `cargo clippy --workspace --lib` zero warnings,
+  `cargo doc -D warnings` PASS, `cargo deny check bans` PASS
+
+### Session 41: Deep debt cleanup + dependency evolution + wateringHole handoff (April 9, 2026)
+
+- **Dependency evolution**: `uzers` crate removed entirely — replaced by `rustix::process::getuid()`/`getgid()`
+  (4 call sites, 3 files; `rustix` already in dep tree; added `process` feature). One fewer external crate.
+- **Hardcoding elimination**: 81 `self.base_url` string literals across 21 files replaced with proper
+  `format!()` interpolation using actual variables (`{e}`, `{pool_name}`, `{workspace_id}`, etc.)
+- **Smart refactoring**: `tarpc_server.rs` (635L) → directory module `tarpc_server/mod.rs` (497L) +
+  `tarpc_server/tests.rs` (138L). `jsonrpc_server/mod.rs` (777L) retained — size justified by JSON-RPC
+  method registration surface (18 methods, annotated `#[expect(clippy::too_many_lines)]`).
+- **Production stubs audit**: clean — all `dev_stubs/` properly gated, zero production leakage,
+  not enabled by default in any crate
+- **Debt marker sweep**: zero `TODO`/`FIXME`/`HACK`/`XXX` in production `.rs` files (confirmed `rg` sweep)
+- **Dependency analysis**: `async-trait` retained (all traits need `dyn` dispatch); `async-recursion`
+  retained (bounded 1-2 level recursion, equivalent to manual `Box::pin`)
+- **Root docs updated**: README.md refreshed with BTSP Phase 2, uzers removal, debt marker status,
+  file size metrics, stubs audit status
+- **wateringHole handoffs**: Session 40 handoff created; compliance matrix v2.6.0 with all NestGate
+  gap resolutions documented
+- Validation: `cargo check --workspace` PASS, `cargo fmt --all --check` PASS, 435 nestgate-rpc tests PASS
+
+### Session 40: primalSpring gap resolution + BTSP Phase 2 (April 9, 2026)
+
+- **NG-01 RESOLVED**: `SemanticRouter::new()` returns `Result`; production (`FAMILY_ID` set) errors on
+  `FileMetadataBackend` init failure instead of silent in-memory fallback
+- **NG-03 RESOLVED**: `data.*` handler stubs (NCBI/NOAA/IRIS) replaced with single wildcard
+  `data_delegation()` — returns `NotImplemented` directing callers to discover data capability provider
+  at runtime. Removed from `UNIX_SOCKET_SUPPORTED_METHODS` and `capabilities.list`.
+- **BTSP Phase 2 RESOLVED**: Server-side handshake (`btsp_server_handshake.rs`) wired into both
+  `IsomorphicIpcServer` and `JsonRpcUnixServer` UDS listeners, gated by `is_btsp_required()`.
+  4-step handshake (ClientHello → ServerChallenge → ClientResponse → ServerAccept) with crypto
+  delegated to BearDog via `JsonRpcClient::connect_unix`. Feature gate removed from `btsp_client`.
+- **JSON-RPC loop extraction**: `handle_connection` in `unix_socket_server` refactored — core
+  JSON-RPC processing loop extracted to reusable generic `json_rpc_loop<R, W>()` function
+- Tests: `handshake_fails_when_beardog_unavailable` (safe, no `unsafe` blocks, `temp_env` isolation)
+- Validation: 435 passed, 0 failed; `cargo fmt --all --check` PASS; zero warnings
+
+### Session 39: BTSP Phase 1 + deep debt audit — INSECURE guard, family-scoped naming, self-knowledge cleanup (April 8, 2026)
+
+- **BTSP Phase 1 compliance** (corrected 2 false positives from primalSpring audit):
+  - `BIOMEOS_INSECURE` guard: startup refuses when both `FAMILY_ID` and `BIOMEOS_INSECURE=1` are set
+  - Family-scoped socket naming: `nestgate-{fid}.sock` + `storage-{fid}.sock` symlinks when
+    `FAMILY_ID` is set (not "standalone"/"default"); tiers 2/3/4 all updated
+  - Generic `FAMILY_ID` env now accepted (in addition to `NESTGATE_FAMILY_ID`); primal-prefixed wins
+  - 13 new tests for BTSP guard + naming across all socket tiers
+- **Self-knowledge Standard**: removed remaining hardcoded primal names (beardog, songbird,
+  primalSpring) from doc comments across 8 files in nestgate-discovery, nestgate-config,
+  nestgate-rpc, nestgate-core; anti-pattern examples use generic `<specific-primal>` placeholder
+- **Dead dependency cleanup**: removed unused `tokio`/`anyhow`/`thiserror` from nestgate-middleware;
+  removed unused workspace entries `ahash`/`arrayvec`/`indexmap`/`smallvec`
+- **Panic elimination**: `unwrap_or_else(|_| panic!)` in safe_ring_buffer + safe_memory_pool evolved
+  to `match` + `unreachable!()` with removed `#[expect(clippy::panic)]` attributes
+- **Audit confirmed clean**: zero production `.unwrap()` in high-traffic crates, zero unsafe,
+  zero files >800L, zero production `todo!()`/`unimplemented!()`
+- Tests: 11,856 passed, 461 ignored; deprecated: 181
+
+### Session 38: Deep debt audit — silent-success catch-all, dead deps, self-knowledge cleanup (April 8, 2026)
+
+- **ZFS catch-all safety**: Replaced silent-success wildcard in `ZfsRequestHandler::handle_zfs_request`
+  with explicit `Err` for unimplemented mutations (PoolCreate/Destroy, DatasetCreate/Destroy,
+  SnapshotCreate/Destroy) — prevents callers from believing no-op succeeded
+- **`#[allow(dead_code)]` → `#[expect(dead_code)]`**: RPC manager `mod.rs` and `types.rs` evolved
+  to modern `#[expect]` with reason strings; will auto-warn when scaffold fields are wired
+- **Removed unused deps**: `memmap2` (workspace, zero consumers), `log` (workspace + nestgate-core,
+  zero imports — `tracing` is sole logging framework)
+- **Fixed duplicate dep**: `temp-env` root package now uses `workspace = true` instead of inline version
+- **Misleading log removed**: `tier_metrics.rs` "Mock mode: returning default performance stats" log
+  preceded real ZFS CLI calls — stale from dev iteration, removed
+- **Self-knowledge cleanup**: Removed primal name "bearDog" from `nestgate-security` crate docs,
+  "songBird" from `infant_discovery_demo.rs`, "BearDog" from `services.rs` doc example — replaced
+  with capability-domain language per `PRIMAL_SELF_KNOWLEDGE_STANDARD.md`
+- **Stale "placeholder" labels**: Updated `discovery.rs` doc comments from "placeholder" to accurate
+  descriptions of baseline feature detection behavior
+
+### Session 37: Wire Standard L3 compliance — capabilities.list + identity.get evolution (April 8, 2026)
+
+- Upgraded `capabilities.list` to Wire Standard Level 3 (Composable): now returns full
+  `{primal, version, methods, provided_capabilities, consumed_capabilities, protocol, transport}` envelope
+- `provided_capabilities` aligns with Wire Standard L3 grouping (see current `capability_registry.toml`: **12** capability groups, **45** registry-listed methods; `data.*` is wildcard-only and not listed as concrete methods)
+- `identity.get` now includes `domain: "storage"` and `license: "AGPL-3.0-or-later"` per Wire Standard L2
+- `UNIX_SOCKET_SUPPORTED_METHODS` expanded to cover the full callable UDS surface (**47** entries as of 2026-04; includes `identity.get`, `session.save`, `session.load`, `discovery.capability.register`, health/meta aliases, and ZFS/bonding routes — several were callable but previously unadvertised)
+- Added 3 Wire Standard compliance tests (L2 envelope, L3 composable, protocol+transport)
+- Fixed pre-existing clippy error in nestgate-observe (`u64::MAX` absurd comparison)
+- Updated wateringHole `CAPABILITY_WIRE_STANDARD.md` compliance table: NestGate → L3
+
+### Session 36: Deep debt audit — serial elimination, dead code removal, doc alignment (April 8, 2026)
+
+- Eliminated last `#[serial]` test: `setup_logging` evolved from `.init()` to `.try_init()`,
+  making it safe for concurrent test execution; removed `serial_test` dev-dep from nestgate-bin
+- Removed dead `gather_socket_search_dirs()` function (was `#[allow(dead_code)]` in nestgate-rpc)
+- Removed 4 deprecated zero-caller URL constants (`DEFAULT_API_BASE_URL`, `DEFAULT_WEBSOCKET_URL`,
+  `DEFAULT_METRICS_URL`, `DEFAULT_WEB_UI_URL`) — env-driven functions are the canonical replacements
+- Full codebase audit confirmed: zero unsafe code, zero production `.unwrap()`, zero
+  `#[allow(clippy::*)]`, zero `thread::sleep`/`block_on`, zero `todo!()`/`FIXME`/`HACK`,
+  no production files over 800 lines, all `.clone()` on hot paths verified necessary
+- Deprecated markers: 188 → 181 (7 removed; zero dead callers remain)
+- Updated root docs (README, STATUS, CHANGELOG) to April 8, 2026 metrics
+- Current: 11,842 tests passing, 461 ignored, 0 failures, 0 clippy warnings
+
+### Session 35: GAP-MATRIX-04 — ZFS JSON-RPC/UDS bridge (April 8, 2026)
+
+- Resolved GAP-MATRIX-04: ZFS operations now accessible via JSON-RPC over UDS
+- Added 7 `zfs.*` methods to ecosystem UDS dispatch: `zfs.pool.list`, `zfs.pool.get`,
+  `zfs.pool.health`, `zfs.dataset.list`, `zfs.dataset.get`, `zfs.snapshot.list`, `zfs.health`
+- Created `zfs_handlers.rs` in `nestgate-rpc` with subprocess-backed handlers
+  (avoids cyclic `nestgate-rpc` -> `nestgate-zfs` -> `nestgate-core` dependency)
+- Added matching `zfs.*` methods to HTTP `/jsonrpc` handler in `nestgate-api`
+  (uses `ZfsOperations` directly since `nestgate-api` can depend on `nestgate-zfs`)
+- Updated `UNIX_SOCKET_SUPPORTED_METHODS`, `discover_capabilities`, and
+  `capabilities_response` to advertise `zfs` domain
+- Method naming follows `SEMANTIC_METHOD_NAMING_STANDARD.md`: `{domain}.{operation}`
+- Graceful degradation: structured errors when ZFS userland is unavailable
+
+### Session 34: fetch_external capability, smart refactoring, float_cmp evolution (April 7, 2026)
+
+- Implemented `storage.fetch_external` — NestGate owns the TLS boundary for ecosystem
+- Added `reqwest` (rustls-tls) and `blake3` for HTTPS fetch with content-addressing
+- Smart refactored `storage_handlers.rs` (838→551 lines) by extracting `fetch_external.rs` (319 lines)
+- Evolved all 21+ `#[allow(clippy::float_cmp)]` to `#[expect]` with reasons or epsilon comparisons
+- Zero `#[allow(clippy::*)]` remaining in production code
+- Current: 11,834 tests passing, 461 ignored, 0 failures, 0 clippy warnings
+
+### Session 33: Comprehensive EnvSource migration, mock evolution, hardcoding elimination (April 6, 2026)
+
+- Migrated 25+ production files from direct `std::env::var` to EnvSource DI (210→79 remaining, 18 are infrastructure)
+- Evolved `ECOSYSTEM_NAME` from hardcoded "biomeos" to env-configurable `ecosystem_name(&dyn EnvSource)` with backward-compatible `BIOMEOS_SERVICE_NAME` fallback
+- socket_config: uses `ecosystem_path_segment()` instead of literal "biomeos"
+- Evolved snapshot `storage_usage` to read real ZFS sizes via `zfs list`, falling back to estimate
+- Evolved compression analysis to read real ZFS `compressratio`/`algorithm` via `zfs get`, falling back to estimation
+- Accurate documentation for `production_placeholders.rs` and `mock_analysis.rs`
+- Fixed `Handle::current().block_on` deadlock risk in `e2e_scenario_28` Drop impl
+- Documented `isolated_test_runner` `block_on` as correct sync-entry pattern
+- Gated ZFS ARC stats tests for non-ZFS environments
+- Current: 11,826 tests passing, 461 ignored, 0 failures, 0 clippy warnings
+
+### Session 32: Blocking pattern elimination & test harness modernization (April 6, 2026)
+
+- Migrated 8 production modules to EnvSource dependency injection
+- Converted all test `block_on` patterns to `#[tokio::test]` async
+- Eliminated `std::thread::sleep` from async tests
+- Removed `FROM_ENV_MUTEX` and process env mutation from `socket_config_tests`
+- Migrated 6 integration test files from `env_process` to `MapEnv`
+- Fixed ~839 unfulfilled `#[expect()]` lint warnings
+- Eliminated `temp_env` from all test code (6 legitimate uses remain in `env_process_shim`)
+- Evolved hardcoded localhost literals to constants
+- Updated production placeholder docs
+- Current: 11,820 tests passing, 463 ignored, 0 failures, 0 clippy warnings
+
+### Session 31: Deep debt: EnvSource evolution, error typing, hardcode elimination (April 5, 2026)
+
+- Migrated 24 remaining `#[allow(` to `#[expect(` or removed
+- Removed stale feature flags from nestgate-performance, nestgate-canonical, root
+- Gated `ZfsManager::mock()` behind `cfg(any(test, dev-stubs))`
+- Replaced scattered `"biomeos"` literals with `ECOSYSTEM_NAME` constant
+- Evolved `Box<dyn Error>` to `NestGateError` in jsonrpc_server + performance analyzer
+- Replaced hardcoded localhost/127.0.0.1 with shared constants
+- Added `from_env_source` to SystemConfig, EnvironmentConfig, SocketConfig, ProductionReadinessValidator
+- Evolved 39 `temp_env` uses to MapEnv (71 remaining from 110)
+- Rewrote `integration_comprehensive_tests` to MapEnv (un-ignored concurrent test)
+
+### Session 30: Documentation hygiene & debris cleanup (April 5, 2026)
+
+**Docs**: 11,685 passing, 463 ignored, 0 failures — all docs aligned
+
+#### Root doc alignment (11 files)
+- Test counts: `~12,088` → `~11,685 passing, 463 ignored` across START_HERE, STATUS, README, QUICK_REFERENCE, QUICK_START, CONTEXT, CONTRIBUTING, tests/README, tests/DISABLED_TESTS_REFERENCE
+- Crate count: `21 code/crates` → `20` (nestgate-network shed); total stays 23 members
+- Unsafe: corrected "except env-process-shim" → "ALL crate roots, zero exceptions" (env-process-shim has `#![forbid(unsafe_code)]` via edition 2021 safe wrappers)
+- Serial tests: updated to reflect current state (5 total, EnvSource injection for config/discovery)
+- Architecture trees: nestgate-network removed from active listings, noted as deprecated/shed fossil
+- CONTRIBUTING: env isolation example updated from `temp_env`+`#[serial]` to `EnvSource`/`MapEnv` pattern
+- STATUS.md: fixed `24 packages` → `23`; aligned ground truth section
+
+#### Debris cleanup (4 files)
+- `docs/guides/LOCAL_INSTANCE_SETUP.md`: replaced non-existent `scripts/start_local_dev.sh` / `restart_local_dev.sh` with manual commands
+- `docs/guides/ECOSYSTEM_INTEGRATION_GUIDE.md`: replaced non-existent `scripts/test-live-integration.sh` with `cargo test`
+- `docs/UNIVERSAL_ADAPTER_ARCHITECTURE.md`: replaced non-existent `scripts/primal_hardcoding_elimination.sh` with completion note
+- `docs/INFANT_DISCOVERY_ARCHITECTURE.md`: replaced non-existent `scripts/eliminate_all_hardcoding.sh` with completion note
+
+#### Debris audit (confirmed clean)
+- Zero empty `.rs` files in crate sources
+- Zero orphaned JSON fixtures
+- Zero `todo!()` / `FIXME` / `HACK` markers in crate sources (11 tracking `TODO:` comments in `production_placeholders.rs` for future HTTP wiring)
+- `nestgate-automation`, `nestgate-network`, `nestgate-mcp` — confirmed fossil on disk, not workspace members
+- 79 `#[deprecated]` markers — legitimate API deprecation surface, not debris
+- `scripts/setup-test-substrate.sh`, `.pre-commit-config.sh` — legitimate, no stale refs
+
+### Session 29: Deep debt — shed network, evolve silent failures, smart refactor (April 4, 2026)
+
+**Tests**: 11,685 total passing, 0 failures, 463 ignored
+
+#### Overstep shedding
+- Removed `nestgate-network` from workspace (deprecated since 4.7.0, zero dependents; code retained on disk as fossil record)
+
+#### Silent failure evolution (production safety)
+- `nestgate-zfs` `list_datasets`: returns `Err` with stderr on `zfs list` failure instead of `Ok(vec![])`
+- `nestgate-zfs` `get_dataset_properties`: returns `Err` with details instead of `Ok(HashMap::new())`
+- `nestgate-zfs` `get_pool_properties`: returns `Err` with stderr instead of `Ok(HashMap::new())`
+- `nestgate-zfs` `get_pool_properties` / `get_dataset_properties`: error messages now include actual error instead of placeholder string
+- `nestgate-api` remote ZFS implementation: 10 `Ok(empty)` on JSON parse errors → proper `Err` with serde context
+- `nestgate-api` `collect_zfs_pool_metrics`: differentiates "zpool not found" (debug) from "zpool failed" (warn)
+
+#### Smart refactoring
+- Extracted `compliance/manager.rs` tests to `manager_tests.rs` (741 → 240 lines; 30 tests preserved)
+
+#### Audit findings
+- Dev stubs: already properly gated behind `cfg(test)` + `dev-stubs` feature; no production leakage
+- Unsafe code: ZERO actual `unsafe` blocks in workspace; all crate roots have `#![forbid(unsafe_code)]`
+- External C/C++ deps: zero in normal dependency tree (only `cc` via fuzz target)
+- `todo!()` / `FIXME` / `HACK` markers: zero in crate sources (11 `TODO:` tracking comments in `production_placeholders.rs` for future HTTP wiring)
+
+### Session 28: primalSpring T1–T9 audit resolution (April 4, 2026)
+
+**Tests**: 12,095 total passing, 0 failures, 468 ignored
+
+#### T1 Build
+- Fixed `migration.rs` fmt deviation (long line from `discovery_default_host()` call)
+- Fixed `nestgate-api/README.md` license (`AGPL-3.0-or-later` → `AGPL-3.0-or-later` to match `LICENSING.md`)
+
+#### T2 UniBin / T3 IPC — TCP JSON-RPC wiring
+- Wired env-based port resolution into socket-only daemon mode: `NESTGATE_API_PORT` / `NESTGATE_HTTP_PORT` / `NESTGATE_PORT` now activate TCP alongside Unix socket
+- Added `env_port_if_set` / `env_port_if_set_source` — returns `None` when no env var is set (prevents default-port TCP activation)
+- Updated `Daemon` `--port` doc to reflect actual behavior
+- `server` alias for `daemon` subcommand already existed
+
+#### T3 IPC — broadened capability symlink
+- Replaced `socket_parent_is_biomeos_standard_dir` with `socket_parent_eligible_for_capability_symlink`
+- `storage.sock` symlink now created for any dedicated runtime directory (not just `biomeos/`)
+- Still excluded from `/tmp` and `/var/tmp` (global namespace)
+- Deprecated old function name for backward compatibility
+
+#### T4 Discovery — primal-name ref sprint
+- Removed 12 primal-name references from documentation and comments across 8 files
+- Remaining 48 refs: 47 in deprecated `services_config.rs` compatibility surface + 1 test denylist guard
+- All `biomeos` refs are ecosystem protocol names, not primal coupling
+
+#### T9 Deploy
+- aarch64-unknown-linux-musl target added to rustup
+- Cross-compilation instructions added to `START_HERE.md`
+- `.cargo/config.toml` already had correct linker/rustflags configuration
+
+### Session 27: Deep debt — dependency rationalization, host discovery, dead code removal (April 4, 2026)
+
+**Tests**: 12,088 total passing, 0 failures, ~468 ignored
+
+#### Dependency rationalization
+- Removed unused `log` from nestgate-core (workspace is tracing-only)
+- Removed unused `getrandom` from nestgate-core, unused `rand` from nestgate-zfs `[dependencies]`
+- Removed unused `fastrand` from nestgate-rpc `[dev-dependencies]`
+- Migrated `RandomLoadBalancer` and `WeightedRandomLoadBalancer` from `rand::StdRng`+Mutex to `fastrand`
+- Migrated nestgate-network random load balancer from `rand` to `fastrand`
+- Production crates are now `rand`-free (only test/dev-deps remain)
+
+#### Host discovery evolution
+- Made `canonical_defaults::network::discovery_default_host()` public
+- `capability_port_discovery` `try_discover_*` now use configurable host (`NESTGATE_DEV_HOST` → `NESTGATE_DISCOVERY_FALLBACK_HOST` → localhost with warning)
+- `primal_discovery/migration.rs` `try_environment`/`try_default` use same host resolution
+
+#### Dead code removal
+- `optimization.rs`: removed dead `if false {}` block and unused JSON construction, replaced with honest delegation debug log
+
+#### Doc cleanup
+- Fixed START_HERE.md verification dates to 2026-04-04
+- Stale script references in `docs/guides/` documented as fossil record (scripts removed in prior sessions)
+
+---
+
+### Session 26: primalSpring audit resolution — NG-01, security delegation, discovery compliance (April 4, 2026)
+
+**Tests**: 12,088 total passing, 0 failures, ~468 ignored
+**Clippy**: PASS
+**Format**: Clean
+
+#### Resolved (NG-01 — metadata backend production wiring)
+- Created `metadata_handlers.rs` in Unix socket server with `metadata.store`, `metadata.retrieve`, `metadata.search`
+- Added `Arc<dyn MetadataBackend>` to `StorageState` — `FileMetadataBackend` in production, `InMemoryMetadataBackend` fallback
+- `metadata.*` now wired in both `SemanticRouter` and legacy Unix IPC handler
+
+#### Evolved (nestgate-security crypto delegation)
+- Added `CertUtils::calculate_fingerprint_delegated()` — routes SHA-256 through `CryptoDelegate::hash()` via `crypto.hash` IPC
+- Local `calculate_fingerprint()` retained for backward compat with docs pointing to delegated version
+- `CryptoDelegate` now covers: encrypt, decrypt, sign, verify, hash, JWT, HMAC, password, and cert fingerprint
+
+#### Evolved (discovery compliance — deprecated primal-named APIs)
+- All primal-named getters/builders in `ServicesConfig` now carry `#[deprecated(since = "0.12.0")]`
+- Consistent deprecation notes point to `get_capability_url()` / `with_capability()` alternatives
+- `with_biomeos_url` was missing `#[deprecated]` — fixed
+
+#### Confirmed (already resolved from prior sessions)
+- **NG-03** (data.* stubs): Honest delegation stubs with discovery guidance — no action needed
+- **nestgate-mcp**: Already shed (no directory, no member, no imports)
+
+---
+
+### Session 25: Concurrent test evolution — EnvSource injection (April 4, 2026)
+
+**Tests**: 12,088 total passing, 0 failures, ~468 ignored  
+**Clippy**: PASS  
+**Format**: Clean  
+**Serial tests**: 5 remaining (was ~36) — all legitimate
+
+#### Evolved (EnvSource trait — eliminate process-env mutation in tests)
+- Introduced `nestgate_types::EnvSource` trait with `ProcessEnv` (production) and `MapEnv` (test isolation) impls
+- `ConfigBuilder`, `ExternalServicesConfig`, `DatabaseConfig`, `NestGateCanonicalConfig` — all evolved to accept `Arc<dyn EnvSource>`
+- `capability_port_discovery` — all `discover_*_port` functions gained `_with_env` variants
+- `capability_discovery` — `discover_service_with_env`, `discover_with_fallback_env`, `discover_from_environment_with_env`
+- `nestgate-bin` CLI — `port_from_env_source`, `bind_from_env_source`
+- `ServiceDetector::new_with_env` in nestgate-discovery
+- 31 `#[serial]` tests converted to concurrent `MapEnv`-based tests across 8 modules
+- `env_parsed<T>()` free function for dyn-compatible parsed env lookups
+
+#### Evolved (sleep rationalization)
+- `transport_integration_test.rs` — blind 100ms sleep → active `socket_path.exists()` polling with 5ms micro-delays
+- `metrics_tests.rs` — 50ms sleep → `tokio::task::yield_now().await`
+
+#### Fixed (pre-existing clippy)
+- `nestgate-observe/metrics.rs` — redundant `assert!(x <= u64::MAX)` → `let _ = x`
+- `nestgate-zfs/orchestrator_integration_edge_cases.rs` — missing crate-level doc comment
+
+#### Docs
+- Updated all root docs to April 4, 2026; test counts to 12,088; ignored to ~468
+- STATUS.md architecture: 24 → 23 members; removed nestgate-automation from diagram
+- STATUS.md serial tests: updated to reflect EnvSource injection (5 remaining)
+
+---
+
+### Session 24: Copy-paste artifacts, automation removal, fail-safe honesty, tarpc refactor (April 4, 2026)
+
+**Tests**: 12,088 total passing, 0 failures  
+**Clippy**: PASS  
+**Format**: Clean  
+
+#### Fixed (copy-paste artifacts — `"self.base_url"` string literals)
+- Eliminated 83 occurrences of `"self.base_url"` copy-paste artifacts across 22 `.rs` files
+- Error messages, URL paths, and status strings now use actual variables (pool name, error details, etc.)
+- Affected modules: pools, universal_pools, workspace_management, remote/implementation, parsing, bidirectional_streams, websocket, error handling
+
+#### Removed (overstep — nestgate-automation)
+- Removed `nestgate-automation` from workspace members and dev-dependencies (zero consumers)
+- Crate directory retained for fossil record; workspace now has 23 members (was 24)
+
+#### Fixed (production safety)
+- `fail_safe/core.rs` `execute_fallback_operation()` — returned `Ok(())` without executing anything → now returns `Err(ServiceUnavailable)` with clear message
+- `fail_safe/core.rs` `update_metrics()` — double-incremented `requests_total` → fixed to single increment
+- Two flaky tests fixed with `#[serial]` (env-var race conditions in `agnostic_config` and `critical_path_coverage`)
+
+#### Evolved (cast safety — `as u64` → `try_from`)
+- `native_real/core.rs`, `pool_handler.rs`, `adapter_routing.rs`, `production_placeholders.rs`, `handlers_production.rs`, `remote/connection.rs`, `consolidated_canonical/mod.rs`, `native_async/production.rs` — all `as_millis() as u64` casts replaced with `u64::try_from().unwrap_or(u64::MAX)`
+- RPC manager `mod.rs` — three `as_millis() as u64` casts replaced
+
+#### Evolved (dead_code allows → expect with reasons)
+- `auth_manager.rs` — three `#[allow(dead_code)]` replaced with `#[expect(dead_code, reason = "...")]`
+- `rest/rpc/manager/{mod.rs,types.rs}` — blanket `#![allow(dead_code)]` replaced with `#![expect(dead_code, reason = "...")]`
+
+#### Refactored (smart decomposition)
+- `tarpc_types.rs` (735 lines) split into `tarpc_types/{mod.rs,storage.rs,discovery.rs,monitoring.rs,error.rs}` — largest module is now ~130 lines; trait stays whole (required by `#[tarpc::service]`)
+
+---
+
+### Session 23: Production safety, orphan cleanup, cast evolution (April 4, 2026)
+
+**Tests**: 12,236 total passing, 0 failures  
+**Clippy**: PASS  
+**Format**: Clean  
+
+#### Fixed (production safety — silent success → honest errors)
+- `ProductionZfsService::create_snapshot()` — returned fake `Ok(SnapshotInfo{...})` without creating any snapshot → now returns `Err(InvalidInput)` directing to ZFS CLI/REST
+- `ProductionZfsService::clone_dataset()` — returned fake `Ok(DatasetInfo{...})` → same
+- `ProductionZfsService::bulk_create_snapshots()` — same pattern → same fix
+
+#### Removed (orphan files — never compiled, not in module tree)
+- 26 orphan files (10,208 lines) deleted across `nestgate-api` and `nestgate-zfs`
+- Includes test files, stub helpers, and circuit breaker tests that were never `mod`'d
+
+#### Evolved (cast safety — `as u32` → `try_from`)
+- `linux_proc.rs` non-Linux CPU detection
+- `crud.rs` snapshot line count
+- `websocket.rs`, `system.rs`, `metrics.rs`, `helpers.rs` — engine/snapshot counts
+- `health.rs` — snapshot list length
+- `tier_evaluation.rs` — f64 access_frequency with NaN/negative guard
+- `event_processing.rs` — CPU count
+- `production.rs` — connection count
+- `response_builder.rs` — pagination total_pages via `div_ceil`
+
+#### Evolved (mock isolation)
+- `DevelopmentZfsService` gated behind `#[cfg(any(test, feature = "dev-stubs"))]`
+- `collect_real_storage_datasets()` — fixed `"localself.base_url"` naming bug → derives name from path
+
+---
+
+### Session 22: Dead code deletion, production mock evolution, `as` cast cleanup (April 4, 2026)
+
+**Tests**: 12,236 total passing, 0 failures  
+**Clippy**: PASS  
+**Format**: Clean  
+
+#### Removed (dead code — orphan files never in module tree)
+- `performance_dashboard/{core,zfs_integration,http_handlers}.rs` (984 lines) — never declared as modules
+- `performance_dashboard/analyzer/` subtree (1,696 lines) — entire directory unlinked
+- `performance_dashboard/endpoints/` subtree (124 lines) — entire directory unlinked
+- `rest/rpc/{universal_rpc_router,capability_based_router,primal_agnostic_rpc}.rs` (1,399 lines)
+- `load_testing/handlers.rs` (115 lines)
+- **Total**: ~4,318 lines of dead code deleted
+
+#### Evolved (production mocks → honest behavior)
+- `credential_validation.rs` `authenticate()`: demo token stub → returns `success: false` (no IdP wired)
+- Removed dead `AuthToken`/`TokenType` types from `auth_manager.rs`
+
+#### Deprecated (automation integration shims)
+- `nestgate-zfs/automation/integration.rs`: shell types (`IntelligentDatasetManager`, `AutomationConfig`) marked `#[deprecated(since = "4.7.0")]` with migration note to `DatasetAutomation`
+
+#### Fixed (idiomatic Rust — `as` cast evolution)
+- `engine.rs`: `count() as u32` / `len() as u32` → `u32::try_from(...).unwrap_or(u32::MAX)`
+- `collector.rs`: `n.get() as u32`, `(mem_total_kb / ...) as u32` → `u32::try_from` with saturating fallback
+
+---
+
+### Session 21: Automation overstep shedding & primalSpring audit resolution (April 4, 2026)
+
+**Tests**: 12,240 total passing, 0 failures  
+**Clippy**: PASS  
+**Format**: Clean  
+
+#### Removed (overstep dependency shedding)
+- `nestgate-automation` dependency removed from `nestgate-zfs`, `nestgate-api`, and `fuzz` Cargo.toml — zero production imports existed
+- `PerformanceExpectation` type inlined in the one test that used it (`nestgate-zfs/tests/unit_tests/heuristic_tests.rs`)
+
+#### Deprecated
+- `nestgate-automation` crate — full `#![deprecated]` with biomeOS delegation note; Cargo.toml description updated
+- Crate remains in workspace for compilation but has zero importers
+
+#### Confirmed (primalSpring audit)
+- `nestgate-mcp`: already removed from workspace — no directory, no workspace member, no imports
+- NG-01 (metadata backend wiring): `FileMetadataBackend` fully implemented with multi-tier resolution
+- NG-03 (data.* stubs): pool handlers return honest `NOT_IMPLEMENTED` directing to ZFS REST API
+- Discovery compliance: 192 primal-name refs across 22 files — all config-layer descriptors, documentation, or tests; zero hardcoded routing
+- Test count: 12,236 (audit's 6,607 may reflect `--lib` subset)
+
+---
+
+### Session 20: Deep debt, overstep deletion, production stub evolution (April 3, 2026)
+
+**Tests**: 12,240 total passing, 0 failures  
+**Clippy**: PASS  
+**Format**: Clean  
+
+#### Removed (dead overstep code)
+- `nestgate-discovery/src/discovery_mechanism/` — entire module deleted (~2K lines, zero in-tree consumers); mDNS/Consul/K8s belong with orchestration capability provider
+- Removed `mdns`, `consul`, `kubernetes` feature flags from `nestgate-discovery/Cargo.toml`
+- Updated overstep status table in `nestgate-discovery/src/lib.rs`
+
+#### Evolved (production stubs → honest delegation)
+- `pool_handler.rs` CRUD methods: removed hardcoded fake "tank"/"backup" pool data → return `NOT_IMPLEMENTED` directing callers to ZFS REST API
+- `metrics_collector/collector.rs`: empty returns documented with clear "requires time-series store" explanation
+- `capability_registry.rs`: replaced "mock implementation" comment with honest URL-convention description
+
+#### Refactored (idiomatic Rust improvements)
+- `adaptive_optimization/types.rs`: manual `Clone` impls → `#[derive(Clone, Copy)]` and `#[derive(Clone)]`
+- `pool_handler.rs` `handle_list_pools` → `const fn` (clippy `missing_const_for_fn`)
+- Pool handler tests consolidated: 15 hardcoded-data tests → 4 delegation tests
+
+---
+
+### Session 18: Stub evolution, smart refactoring, clippy debt & dependency evolution (April 3, 2026)
+
+**Tests**: 12,272 total passing, 0 failures  
+**Clippy**: `cargo clippy --all-targets --all-features -- -D warnings` — PASS  
+**Format**: Clean  
+**Max production file**: ~500 lines  
+**Commit**: 08c78b01
+
+#### Evolved (production stubs → filesystem-backed implementations)
+- `model_cache_handlers.rs`: `model.register`, `model.exists`, `model.locate`, `model.metadata` — filesystem persistence under `_models/{model_id}.json`
+- `nat_handlers.rs`: `nat.store/retrieve_traversal_info`, `beacon.store/retrieve/delete` — filesystem persistence under `_nat_traversal/` and `_known_beacons/`
+- `beacon.list` enhanced to strip `.json` suffix from peer IDs
+
+#### Refactored (smart domain-driven decomposition)
+- `rest/rpc/manager.rs` (739L) → `manager/` (mod.rs 267, types.rs 185, tests.rs 135)
+- `isomorphic_ipc/atomic.rs` (786L) → `atomic/` (mod.rs 357, discovery.rs 114, tests.rs 172)
+
+#### Fixed (clippy debt — auth_production + handlers)
+- `AuthToken::new`, `AuthContext::role` → `const fn`
+- `user_exists`, `add_user`, `add_api_key`, `validate_api_key` — de-asynced (no await)
+- `.map(…).unwrap_or(…)` → `.map_or(…, …)` idiom across auth manager
+- `|p| Permission::new(p)` → `Permission::new` (redundant closure)
+- `"".to_string()` → `String::new()` across auth modules and tests
+- Redundant `.clone()` calls removed in test files
+- Redundant doc comments cleaned from `handler.rs`, `types.rs`
+- `model_exists`, `model_locate` de-asynced; unused constants removed
+- `unwrap_or` with function call → temporary variable pattern for `json!({})` defaults
+- `#[allow(clippy::unnecessary_wraps)]` on handler-dispatch-mandated `Result` returns
+
+#### Changed
+- `sysinfo` removed from `nestgate-installer/Cargo.toml` (was unused; ecoBin compliance)
+- Root docs updated: test counts (12,272), capability-generic language, stale dates fixed
+- QUICK_START.md dates aligned (was March 31/April 2 → April 3)
+- CAPABILITY_MAPPINGS.md dates refreshed
+- CONTEXT.md primal names → capability-generic descriptions
+
+---
+
+### Session 17: primalSpring audit resolution — discovery compliance & delegation alignment (April 3, 2026)
+
+**Tests**: 12,270 total passing, 0 failures  
+**Clippy**: `cargo clippy --all-targets --all-features -- -D warnings` — PASS  
+**Format**: Clean  
+**Commit**: c0e87caa
+
+#### Confirmed (primalSpring audit)
+- 7 non-test files with primal names — all config-layer descriptors or architecture docs, not routing logic
+- NG-01: `FileMetadataBackend` is the production default in `SemanticRouter::new()`
+- NG-03: `data.*` correctly excluded from all capability advertisement surfaces
+
+#### Changed
+- `data_handlers.rs` — generic `not_implemented` → structured delegation errors with `discovery.query` guidance
+- `unix_socket_server/mod.rs` — dispatch table comments aligned to delegation model
+- `services_config.rs` — compliance note documenting primal name references as backward-compat config
+- `SemanticRouter::new()` — NG-01 compliance note added to documentation
+
+---
+
+### Session 16: Smart refactoring, placeholder evolution, test coverage & doc cleanup (April 3, 2026)
+
+**Tests**: 12,270 total passing, 0 failures  
+**Clippy**: `cargo clippy --all-targets --all-features -- -D warnings` — PASS (as of 2026-04-03)  
+**Format**: Clean  
+**Max production file**: ~500 lines
+
+#### Refactored (smart domain-driven decomposition — 8 files)
+- `production_readiness.rs` (873) → `readiness/` (mod.rs 397, mock_analysis, reporting, tests)
+- `zero_cost_api_handlers.rs` (791) → `zero_cost_api_handlers/` (mod.rs 109, types, pool_handler, dataset_handler, router, migration, serde_helpers)
+- `monitoring.rs` (779) → `monitoring/` (mod.rs 473, types, metrics_collection)
+- `lifecycle/mod.rs` (765) → scheduler, policies, evaluation, tests (mod.rs 259)
+- `template_storage.rs` (752) → `template_storage/` (mod.rs 305, types, operations)
+- `dataset_manager/mutations.rs` (166) → create_destroy (100) + mount_properties (76)
+- `auth_production.rs` (746) → `auth_production/` (7 modules: handler, auth_manager, credential_validation, token_management, session, types, tests)
+- `discovery.rs` (660) → `discovery/` (types, service, capability_registry, tests)
+
+#### Added
+- Workspace template `create` handler — real filesystem storage with safe path validation
+- Certificate validator — `x509-parser` for PEM/DER parsing, validity window, expiry detection
+- Storage adapter HTTP — GET/PUT/DELETE/list via lightweight `TcpStream` helper
+- Tests: `nestgate-env-process-shim` (4 tests), `nestgate-fsmonitor` (+1 integration), `nestgate-middleware` (+3 integration)
+
+#### Changed
+- Root docs (README, STATUS, START_HERE, QUICK_REFERENCE, CONTEXT, DOCUMENTATION_INDEX, CONTRIBUTING) updated with capability-generic language, current test counts, April 3 dates
+- wateringHole handoff created for this session
+
+#### Fixed
+- `CapabilityDiscovery` field visibility after discovery refactoring
+- `auth_production_tests.rs` — `Parts` vs `StatusCode` type mismatch
+- `test_detector_creation` — `temp_env` isolation for env var pollution
+
+#### Removed
+- Stale CI workflows: `production_pipeline.yml`, `ultimate_mastery_pipeline.yml`, `unified-ci.yml` (redundant with `ci.yml`)
+- `tarpaulin.toml` (project uses `llvm-cov`; tarpaulin only in legacy CI)
+- `certs/ipc-test.crt`, `certs/ipc-test.key` (zero references in codebase)
+
+---
+
+### Session 15: Deep debt II — TCP/RPC parity, health triad, discovery scope, persistence (April 2, 2026)
+
+**Tests**: ~8,555 lib / ~12,105 total passing, 0 failures (re-run `cargo test --workspace` to refresh)  
+**Clippy**: `cargo clippy --workspace --all-features -- -D warnings` — PASS (as of 2026-04-02)  
+**Format**: Clean
+
+#### Added
+- `nestgate server` / `daemon` (aliases): `--port` wired to TCP JSON-RPC alongside Unix socket (dual transport)
+- `storage.sock` domain symlink per capability discovery standard (install lifecycle aligned with Session 12 pattern)
+- `FileMetadataBackend` with XDG-backed disk persistence for semantic router metadata
+- Real `StorageBackend` persistence for `session.*` IPC handlers (list/delete and related paths)
+- Coverage tests across evolved RPC, transport, metadata, and discovery-scoped modules
+
+#### Changed
+- Health triad aligned to wateringHole: `health.liveness`, `health.readiness`, `health.check` semantics and responses consistent across transports
+- `data.*` handlers evolved to delegation pattern; removed from advertised capability surface (routing unchanged)
+- Production mocks: automation actions return honest results; snapshot REST surfaces **501 Not Implemented** where appropriate; `DevLoadBalancer` gated behind dev/test configuration
+- `nestgate-discovery`: **deprecated** overstep modules (`service_discovery`, `discovery_mechanism`, `orchestration`) — callers migrate to capability IPC / biomeOS songBird
+
+#### Fixed
+- Flaky `tcp_fallback` test: `temp_env` scoping corrected so env mutations do not leak across parallel tests
+
+---
+
+### Session 14: Deep debt completion, trait injection, full concurrency modernization (April 2, 2026)
+
+**Tests**: 8,555 lib / 12,105 total passing, 0 failures  
+**Clippy**: `cargo clippy --workspace --all-features -- -D warnings` — PASS (as of 2026-04-02)  
+**Format**: Clean
+
+#### Added
+- `StorageBackend` trait + `InMemoryStorageBackend` — dependency injection for tarpc/semantic router (NG-01 resolved)
+- `MetadataBackend` trait + `InMemoryMetadataBackend` — metadata operations via trait injection
+- `session.list`, `session.delete` IPC handlers (NG-02 expanded)
+- `data.*` handlers wired into unix socket server (NG-03 resolved)
+- `deny.toml` for supply chain auditing (C-FFI deny list per ecoBin v3.0)
+- `discovery.*` handlers return structured self-knowledge JSON (capability-based)
+- `get_dataset`, `list_objects`, `get_object_metadata` operations on `StorageManagerService`
+- `NESTGATE_DISCOVERY_SCAN_PORTS` and `NESTGATE_DISCOVERY_PORT_END` env-var overrides
+- `runtime_fallback_ports` central constants module for all default ports
+
+#### Changed
+- README, STATUS, CONTRIBUTING, QUICK_REFERENCE, START_HERE, CONTEXT — metrics wording aligned with verification commands; removed inaccurate “zero inline markers / zero `#[serial]`” claims
+- `DiagnosticsManager` — `std::sync::RwLock` → `tokio::sync::RwLock` (all methods now async)
+- tarpc `NestGateRpcService` accepts `Arc<dyn StorageBackend>` (filesystem-backed in production)
+- `SemanticRouter` accepts `Arc<dyn MetadataBackend>` (pluggable metadata store)
+- `sysinfo` feature-gated in `nestgate-api` and `nestgate-storage` (Linux uses pure-Rust `/proc`)
+- `thiserror` 1.0 → 2.0, `base64` 0.21 → 0.22 (workspace-wide)
+- Removed `BearDogClient` type alias; use `SecurityProviderClient` directly
+- `resolve_by_capability` simplified — only consults `discovered_capabilities` map
+- All hardcoded ports replaced with `runtime_fallback_ports` + env-var overrides
+- Crypto/data stubs return structured not-implemented guidance instead of generic errors
+- Health handler thresholds extracted to named constants
+
+#### Fixed
+- `nestgate-rpc`: clippy `-D warnings` (metadata session routing, doc backticks, extension check)
+- All numeric `as` casts → safe `try_from` with saturating fallbacks (`unix_secs()` helper)
+- `unreachable!()` replaced with documented `panic!` / `expect` with invariant messages
+- 11 `#[serial]` tests refactored — `temp_env` closures, config injection, `Notify` signaling
+- Mock server tests use `tokio::sync::Notify` for readiness (no sleep-based waits)
+- Socket server tests use existence-polling with `yield_now()` (deterministic startup)
+- GCS backend tests use config-injected constructor (no global env mutation)
+- ZFS health monitor test uses `Notify` signal instead of 1-hour sleep
+
+#### Removed
+- **~17,400 lines of dead test code**: 9 orphan `tests/unit/` files, 9 orphan `tests/` subdirectories (`comprehensive_integration/`, `comprehensive_suite/`, `dashmap/`, `e2e/`, `ecosystem/`, `fault/`, `penetration_testing/`, `test_utils/`, `unibin/`, `fixtures/`), duplicate `tests/mod.rs` (49 tests already run via `tests/lib.rs`)
+- Historical: `tests/unit/todo_implementation_tests.rs` was removed as dead code (not referenced by any runner); that path no longer exists in the repository
+- `code/crates/nestgate-api/src/routes/storage/` (empty placeholder module, unreferenced)
+- `async-recursion` dependency (iterative `collect_objects` rewrite)
+
+#### Gated
+- `orchestrator_integration` module behind `#[cfg(feature = "orchestrator")]`
+- `testing` modules in `nestgate-discovery` and `nestgate-config` behind `cfg(test | dev-stubs)`
+- `sysinfo` crate behind optional cargo feature in `nestgate-api` and `nestgate-storage`
+
+### Session 13: Deep debt evolution, concurrency hardening & testing modernization (April 1, 2026)
+
+**Tests**: 1,531 lib tests passing, 0 failures; full integration suite green  
+**Clippy**: ZERO warnings  
+**Format**: Clean  
+**Max production file**: ~500 lines (smart-refactored)
+
+#### Fixed (concurrency — production bugs)
+- **CRITICAL**: `BidirectionalStreamManager::broadcast_to_all_streams` — tokio::Mutex guard no longer held across `.await` (was serializing all stream sends)
+- **HIGH**: Load balancers (`RandomLoadBalancer`, `WeightedRandomLoadBalancer`) — replaced `std::sync::Mutex<StdRng>` with `parking_lot::Mutex` (non-poisoning, no blocking async runtime)
+- **MEDIUM**: `PerformanceDashboard` — `std::sync::Mutex<DashboardState>` → `tokio::sync::Mutex` (consistent async primitives)
+- **Race condition**: Rate-limit test used `static AtomicUsize` shared across parallel tests → replaced with per-test local `RateLimiter`
+- **ZFS cache tests**: Fixed 5 tests that assumed non-zero ARC/L2ARC stats (environment-specific failures)
+
+#### Removed
+- **Commented-out code**: 40+ files cleaned — zero `//` code lines remaining (imports, mods, pub items, function bodies)
+- **Production sleep stubs**: Removed fake delays in `DevelopmentZfsService::list_pools`, `PerformanceProfiler`, gated `ApiHandlerBenchmark` and `PerformanceTestRunner` behind `#[cfg(any(test, feature = "dev-stubs"))]`
+- **CLEANED/REMOVED migration banners**: Stale "MIGRATION COMPLETE" comments and historical removal notes cleaned from 20+ files
+- **Dead features**: `benchmark_broken_needs_fix` (nestgate-zfs), stale `mock-metrics` (nestgate-core), vestigial `sse` (nestgate-api)
+- **Blocking sleeps in tests**: `thread::sleep` eliminated from all test code — replaced with `tokio::time::advance` (paused time) or removed
+
+#### Changed
+- **Default bind**: `0.0.0.0` → `127.0.0.1` (secure-by-default; public binding requires explicit config)
+- **Default port**: Hardcoded `3000` fallback → `0` (ephemeral, OS-assigned — primals don't assume ports)
+- **nestgate-api allow block**: 31 → 18 suppressions — fixed `unused_async`, `manual_clamp`, `items_after_statements`, `doc_markdown`, `uninlined_format_args`, `case_sensitive_file_extension_comparisons`, `wildcard_in_or_patterns`
+- **nestgate-installer lib.rs**: 400+ line `//` comment block → proper `//!` doc comments; fake code examples removed; `missing_docs` now warned
+- **Copyright**: `2025` → `2025-2026` across 1,571 source files
+- **Test isolation**: Migrated `env::set_var` tests to `temp_env`, removed `#[serial]` where env was the only reason; hardcoded `/tmp` paths → `tempdir()`
+- **Rustdoc**: Fixed broken intra-doc links in `nestgate-zfs/dataset/create.rs`; stale tarpc module docs updated
+- **Production readiness validator**: Comprehensive findings for all sub-checks (was missing hardware, performance, security, configuration findings)
+
+#### Refactored (smart domain-driven decomposition)
+- `metrics.rs` (879L) → `metrics/` package (mod.rs + metrics_system.rs + metrics_zfs.rs)
+- `unix_adapter.rs` (856L) → `unix_adapter/` package (mod.rs + unix_adapter_handlers.rs + tests.rs)
+
+#### Gated
+- `mock_builders.rs` behind `#[cfg(any(test, feature = "dev-stubs"))]`
+- `response::testing` module behind `#[cfg(any(test, feature = "dev-stubs"))]`
+- `nestgate-api/dev_stubs` module behind `#[cfg(any(test, feature = "dev-stubs"))]`
+
+### Session 12: Ancestral overstep elimination, deep debt evolution & doc cleanup (March 31, 2026)
+
+**Tests**: 8,376 lib tests passing, 0 failures  
+**Clippy**: ZERO warnings  
+**Format**: Clean  
+**ring/rustls/reqwest**: ELIMINATED from Cargo.lock  
+**Max production file**: 879 lines
+
+#### Removed
+- **ring/rustls/reqwest** from entire dependency tree — installer rewritten to use system `curl` for HTTPS downloads (zero C crypto deps, ecoBin compliant)
+- **nestgate-mcp** directory — AI/MCP delegated to biomeOS via `capability.call`
+- **nestgate-network** removed as dependency from nestgate-api, nestgate-bin, nestgate-nas (crate remains for admin router)
+- Module-level `#![allow(dead_code)]` from 4 crates — narrowed to item-level with documented reasons
+- Hardcoded port fallbacks (8084, 9091) — replaced with centralized `runtime_fallback_ports` constants
+
+#### Changed
+- **NG-01 resolved**: `unix_adapter.rs` storage backed by filesystem (`get_storage_base_path()/datasets/`) instead of in-memory HashMap
+- **IPC routes wired**: `data.*`, `nat.*`, `beacon.*`, `health.liveness`, `health.readiness`, `capabilities.list` all functional
+- **mDNS feature-gated**: Discovery backends behind `mdns` feature gate — production uses biomeOS/songBird
+- **BearDog → SecurityProviderClient**: Capability-based naming, `#[deprecated]` compat aliases
+- **Cert validator/generate_self_signed**: Return `not_implemented` error (delegation to security provider) instead of silent stubs
+- **Legacy env vars** (`NESTGATE_BEARDOG_URL` etc.) deprecated; `NESTGATE_CAPABILITY_*` vars take priority
+- **K8s discovery**: Hardcoded `127.0.0.1:8001` replaced with required env var (`KUBERNETES_SERVICE_HOST`)
+- **println!** → `tracing::info!` in service.rs and download.rs (CLI user-facing output kept)
+- **jwt_rustcrypto.rs** renamed to `jwt_claims.rs` (honest about actual content)
+- **Cache paths**: XDG/env-var resolution via `resolve_cache_base()` instead of hardcoded `/tmp/nestgate_hot_cache`
+- **CPU metrics tests**: Fixed for multi-core systems (`cpu <= 100% * num_cpus`)
+
+#### Added
+- **storage.sock capability symlink** with install/remove/guard lifecycle pattern
+- **Filesystem-backed storage** for all `storage.*` operations (path-traversal sanitized)
+- **health.readiness** endpoint checking storage backend availability
+- `#![forbid(unsafe_code)]` on nestgate-observe and nestgate-env-process-shim (now all 22 crates)
+
+#### Refactored (smart domain-driven decomposition)
+- `health.rs` (785L) → `health/` package (mod.rs + types.rs + reporting.rs + monitoring.rs + tests.rs)
+- `cache/types.rs` (858L) → `cache/types/` package (mod.rs + tier.rs + policy.rs + stats.rs + entry.rs + tests.rs)
+- `pool/manager.rs` (832L) → `pool/` package (manager.rs + discovery.rs + status.rs + operations.rs)
+
+### Session 11: Ancestral overstep audit & deep debt execution (March 31, 2026)
+
+(Merged into Session 12 — same day, continuous execution)
+
+### Session 10: Deprecated trait excision, flaky test fix, idiomacy & cleanup (March 30, 2026)
+
+**Clippy**: ZERO production warnings  
+**Format**: Clean  
+**Tests**: All passing, 0 failures  
+**Docs**: ZERO warnings
+
+#### Removed
+- **2,300+ lines** of deprecated trait dead code: `canonical_provider_unification.rs`, `security_migration.rs`, `security_migration_tests.rs`, `canonical_hierarchy/` (7 files), `migration/` (7 files)
+- **4 orphaned workspace deps**: `gethostname`, `ipnetwork`, `tungstenite`, `tokio-tungstenite`
+- Dead `capability_auth` compat module, `SecurityModularizationComplete` marker struct
+- 4 stale `TEMP_DISABLED` comments, 2 empty directories (`nestgate-zfs/{data,config}`)
+- Stale migration comments from `traits/mod.rs` (~80 lines)
+
+#### Changed
+- **Hardcoded `"nestgate"` → `DEFAULT_SERVICE_NAME`** in 8 production files (RPC health, IPC discovery, self-knowledge, tracing config, JWT issuer)
+- **Flaky tests → isolated**: 8 test functions migrated from raw `set_var`/`remove_var` to `temp_env::with_var` + `#[serial_test::serial]` across 5 files
+- **Allow-block reduction**: nestgate-api (67→31 lints), nestgate-core (nuclear test allows → 12 targeted)
+- **Deprecation notes** updated in 5 files to point to `CanonicalSecurity` (not deleted path)
+
+#### Fixed
+- 6 clippy warnings: unused import, `map_or`, `.err().expect()`, float comparison, double-nested module, redundant clones
+- 8 real bugs surfaced by allow-block reduction (unused imports, dead fields, unfulfilled expect)
+- Parallel test pollution in `fault_injection_tests.rs` (env var `NESTGATE_HTTP_PORT` leaking as `"not_a_number"`)
+
+### Session 9: Deep debt execution — smart refactoring, modern Rust, dependency evolution (March 30, 2026)
+
+**Tests**: 1,509 lib tests passing (106 suites), 0 failures  
+**Coverage**: ~80% line (llvm-cov)  
+**Clippy**: ZERO warnings — `--all-features --all-targets`  
+**Format**: Clean  
+**Production files > 800 lines**: 0
+
+#### Refactored (20+ files decomposed via smart domain-driven decomposition)
+- `consolidated.rs` (979) → `consolidated/` (network, storage, security, performance, defaults)
+- `core_errors.rs` (941) → `core_errors/` (severity, unified_enum, constructors, detail domains)
+- `manager.rs` (947) → `manager/` (pool_ops, dataset_ops, snapshot_ops, validation, command)
+- `capability_system.rs` (929) → `capability_system/` (types, registry, matching, router, self_knowledge)
+- `handlers.rs` (934) → `handlers/` (service_trait, manager, protocols, load_balancer)
+- `automation/mod.rs` (931) → 10 submodules by concern
+- `zero_copy_networking/mod.rs` (930) → buffer_pool, interface, kernel_bypass, benchmarks
+- Plus 13 more files (storage, hardware_tuning, lifecycle, metrics_collector, compliance, authentication, routes, canonical_constants, metrics, mcp_integration, basic, capability_resolver, storage_paths, monitoring, dataset, performance_analyzer, handlers/mod)
+
+#### Changed
+- **Pin<Box<dyn Future>> → async fn in traits** — 145+ instances modernized (edition 2024 native support)
+- **tower 0.4 → 0.5** — aligned with axum 0.7
+- **hyper 0.14 removed** — vestigial, no source code imports
+- **delete_dataset** evolved from stub to real `zfs destroy` via `ZfsOperations::destroy_dataset`
+- **MultiTierCache** evolved from all-zero-stats placeholder to functional hit tracking, promotion/demotion, and maintenance
+- **Production shim JSON** (ZFS + hardware_tuning) evolved to minimal stable shape
+- **Hardcoded addresses/ports** → env-backed capability discovery (`NESTGATE_<CAPABILITY>_HOST`, `NESTGATE_*_PORT`)
+- **Primal identity** → `NESTGATE_SERVICE_NAME` / `NESTGATE_PRIMAL_ID` env vars
+- **Consul URL** → env-backed (no more hardcoded `127.0.0.1:8500`)
+- **Emoji stripped** from production tracing macros (4 files) and CLI println output (4 bin command files)
+- **create_snapshot bugfix** — was building `dataset@error_details` instead of `dataset@snapshot_name`
+
+#### Added
+- Tests for nestgate-config (`env_or`/`env_or_parse`), nestgate-discovery (builder, timeout config), nestgate-storage (adapter round-trip), nestgate-observe (metrics JSON serde)
+- `ECOSYSTEM` runtime fallback port (6000) for ecosystem bootstrap
+
+#### Removed
+- `hyper = "0.14"` from workspace dependencies (dead dependency)
+- Emoji from production log messages and CLI output
+
+### Session 8: Coverage push, ring elimination, pure-Rust evolution (March 30, 2026)
+
+**Tests**: 1,457 lib tests passing, 0 failures, 48 ignored  
+**Coverage**: 80.25% line (wateringHole 80% minimum met)  
+**Clippy**: ZERO errors — `--all-features -D warnings`  
+**Docs**: ZERO warnings — `cargo doc --workspace --no-deps`
+
+#### Added
+- 67+ new test functions across config modernization, canonical types, API handlers, cache, automation, ZFS engine, security, transport, discovery, performance, types
+- `CommunicationCounters` (Arc + AtomicU64) for real-time WebSocket/SSE metrics in AppState
+- `event_log` (Arc<RwLock<Vec>>) for honest event history in AppState
+
+#### Changed
+- **ring eliminated** — installer TLS switched from `rustls-tls` to `rustls-tls-webpki-roots-no-provider` + `aws-lc-rs`; `cargo tree -i ring` returns nothing
+- **sysinfo made optional** — Linux uses pure-Rust `/proc` parsing as primary; sysinfo only pulled for non-Linux platforms
+- **Production stubs evolved** — `get_communication_stats` returns live counters; `get_events` returns real event log (empty by default, not fabricated)
+- **Dead events module removed** — 15 files of unused event bus/dlq/pubsub/routing/streaming in nestgate-observe and nestgate-core
+- **dev_environment feature-gated** — `nestgate-zfs::dev_environment` behind `dev-stubs` feature
+- **stubs.rs renamed to compat.rs** — `nestgate-observe::stubs` → `nestgate-observe::compat`
+- **Test isolation hardened** — `test_concurrent_config_access` wrapped in `temp_env::with_vars` + `#[serial_test::serial]`
+
+#### Removed
+- `ring` from dependency tree (was transitive via reqwest→rustls in installer)
+- Dead `events` module tree from nestgate-observe (bus, dlq, pubsub, routing, streaming)
+- sysinfo from default features on Linux builds
+
+### Session 7: Deep debt evolution & idiomatic Rust (March 29, 2026)
+
+**Tests**: 7,887 lib tests passing, 0 failures, 64 ignored  
+**Clippy**: Warnings reduced from 4,642 to 2,972 (13 pedantic categories zeroed)
+
+#### Added
+- **`f64_to_u64_saturating` / `u64_to_f64_approximate`** safe numeric cast helpers in `nestgate-zfs::numeric`
+- **`runtime_fallback_ports`** module replacing deprecated `hardcoding::ports`
+- **`LegacyUnixJsonRpcHandler`** adapter for `IsomorphicIpcServer` migration
+- **52 `# Errors` doc sections** on top public APIs
+- **+328 new tests** across 5 coverage waves
+
+#### Changed
+- **13 clippy pedantic categories zeroed**: `const_fn`, `must_use`, `Self` pattern, `match_same_arms`, `unnecessary_wraps`, `significant_drop_tightening`, `unused_self`, `uninlined_format_args`, `derive_partial_eq_without_eq`, `ref_option_ref`, `used_underscore_binding`, `missing_const_for_fn`, `return_self_not_must_use`
+- **`JsonRpcUnixServer`** → `IsomorphicIpcServer` in all production entry points
+- **`EventsErrorConfig`** → `CanonicalNetworkConfig` migration
+- **Primal identity**: `env!("CARGO_PKG_NAME")` → literal `"nestgate"` throughout all crates
+- **Zero-copy**: reused IPC buffers, `from_slice` parsing, `Cow::Borrowed` for endpoints
+- **`unused_async`**: 229 → 122 (functions de-asynced or `#[expect]`-annotated)
+- **10 env-sensitive tests** re-enabled via `temp-env` + `serial_test`
+- **All `#[ignore]` reasons** documented with run instructions
+
+#### Removed
+- Stale deprecated aliases pointing to wrong canonical types
+- `libtest_unsafe.rlib` build artifact from repo root
+
+### Session 6: Doctests, coverage, Clippy, and wire-type hygiene (March 29, 2026)
+
+**Tests**: 11,707 passing, 0 failures  
+**Coverage**: 74.3% line (up from 68.4%, llvm-cov)  
+**Doctests**: Zero failures (65 failing doctests fixed across 7 crates)  
+**Clippy**: Warnings reduced from 8,227 to 4,642 (unnecessary `unsafe`, `Send` fixes, trivial regex, bulk auto-fixes)
+
+#### Added
+- **704 new tests** (11,003 → 11,707)
+- **`nestgate-env-process-shim`** crate for safe environment mutation in tests (Rust 2024 `set_var` / isolation)
+
+#### Changed
+- **`Arc<str>`** for discovery and RPC identifier strings (fewer allocations, clearer ownership)
+- **`Cow<'static, str>`** for JSON-RPC wire types where appropriate
+- Root documentation (README, DOCUMENTATION_INDEX, QUICK_REFERENCE, QUICK_START, STATUS) aligned to current workspace layout (`code/crates/`, 25 workspace members)
+
+### Session 5: Phase 2 Modernization — Compilation Surface & Idiomatic Evolution (March 28, 2026)
+
+**Build**: 22/22 crates (0 errors)  
+**Architecture**: nestgate-core further decomposed into 13 total crates (52K lines, 24 pub mod, 44 deps)
+
+#### Phase 1: Dependency Hygiene
+- Removed unused `mdns-sd` from nestgate-core (declared but never imported)
+- Hoisted 100+ inline dependency versions to `workspace = true` across all crates
+- Fixed version drift: dashmap 5.5→6.1, url 2.4→2.5, tempfile 3.8→3.10, clap 4.0→4.5
+- Added missing workspace deps: jsonrpsee, pin-project, mdns-sd, getrandom, serial_test, temp-env
+- Made `sysinfo` optional feature in nestgate-core (cfg-gated, default on)
+- Pruned 13 unused feature flags from nestgate-core (kept dev-stubs, mock-metrics, sysinfo)
+
+#### Phase 2: Second-Wave Crate Extraction (4 new crates)
+- **nestgate-security**: cert, crypto, jwt_validation, zero_cost, zero_cost_security_provider (RustCrypto stack)
+- **nestgate-platform**: env_process, linux_proc, platform (rustix/uzers/gethostname)
+- **nestgate-observe**: observability, diagnostics, events (telemetry domain)
+- **nestgate-cache**: cache, cache_math, uuid_cache (caching domain)
+- All with re-export facades for zero downstream breakage
+
+#### Phase 3: Primal Sovereignty
+- Removed `BEARDOG_AUTH_ENDPOINT` → generic `AUTH_PROVIDER_ENDPOINT`
+- Replaced `discover_songbird_ipc` → `discover_orchestration_ipc`
+- Cleaned primal-specific names from docs, comments, test data (15+ files)
+
+#### Phase 4: Modern Idiomatic Rust
+- Migrated `#[allow(` to `#[expect(`, reason = "...")]` across core (biomeOS pattern)
+- Removed crate-level `#![allow(deprecated)]` from 4 files
+- Added `clippy::cast_possible_truncation`, `cast_sign_loss`, `cast_precision_loss` lints
+- Fixed `Box<dyn Error>` in auth_token_manager.rs → `NestGateError`
+
+#### Phase 5: File Size Compliance
+- Split `canonical_types.rs` (865L) into 11-file directory module
+- Split `storage_adapters.rs` (841L) into 6-file directory module
+- Split `canonical_hierarchy.rs` (815L) into 7-file directory module
+- Split `universal_providers_zero_cost.rs` (729L) into 9-file directory module
+- Fixed broken test reference in recovery/graceful_degradation.rs
+
+#### Metrics
+
+| Metric | Before | After |
+|--------|--------|-------|
+| Workspace crates | 18 | 22 (+4 new) |
+| Core pub mod | 37 | 24 (+54 re-exports) |
+| Core dependencies | 51 | 44 |
+| Core .rs lines | ~74K | ~52K |
+| Max file size | 865L | 813L (test) |
+| Unused features | 13 | 0 |
+| Version drift | 4 mismatches | 0 |
+| Primal overreach | BEARDOG/SONGBIRD refs | zero |
+
+### Session 4: nestgate-core Crate Decomposition (March 28, 2026)
+
+**Build**: 18/18 crates (0 errors)  
+**Architecture**: nestgate-core monolith (295K lines, 488s check) split into 6 focused crates
+
+#### Decomposition
+
+The 295K-line `nestgate-core` monolith was split into 6 focused crates enabling
+parallel compilation:
+
+| Crate | Lines | Clean Check | Purpose |
+|---|---|---|---|
+| nestgate-types | 6K | 27s | Error types, result aliases, unified enums |
+| nestgate-config | 45K | 220s | Config, constants, canonical_modernization |
+| nestgate-storage | 11K | 38s | Universal + temporal storage |
+| nestgate-rpc | 12K | 106s | JSON-RPC + tarpc IPC |
+| nestgate-discovery | 30K | 60s | Primal discovery, capabilities, service registry |
+| nestgate-core | 74K | 254s | Remaining: traits, network, services, crypto |
+
+- `nestgate-core` re-exports all extracted modules for zero downstream breakage
+- 16/18 crates compile clean; nestgate-api/bin have pre-existing async lifetime issues
+- Zero import resolution errors across the workspace
+- `async-trait` crate fully removed (native async fn in traits)
+
+#### Deep Debt Cleanup (prior sessions, this branch)
+- ~118,000 lines of dead/vestigial code removed across all crates
+- Removed `async-trait` dependency (native Rust 2024 async traits)
+- Eliminated blanket `#![allow(deprecated)]` and `#![allow(clippy::...)]` rules
+- Removed 454 orphaned files from nestgate-core
+- Fixed `env_process.rs` infinite recursion bug
+- Removed empty `impl` for external type alias (`UnifiedSyncConfig`)
+
+#### Debris Cleanup
+- Deleted orphaned `mod.rs`, `ecosystem_integration/`, `capability_config/`, `capability_discovery/` from nestgate-core
+- Removed duplicate `tools/tarpaulin.toml` (keeping root)
+- Removed empty `nestgate-zfs/{data,config}` directories
+- Removed `.disabled` test file variants
+
+### Session 3: Security Hardening & Stub Elimination (March 28, 2026)
+
+**Tests** (snapshot at session close): 12,383 passing, 0 failures, 469 ignored — superseded by Session 6 metrics in Unreleased header  
+**Coverage** (snapshot): ~72% line (target: 90%) — superseded (74.3% as of Mar 29, 2026)  
+**Clippy** (snapshot): ZERO production warnings (pedantic+nursery) — workspace-wide warning count evolved in Session 6 (8,227 → 4,642)
+
+#### Security
+- Removed hardcoded `admin/admin` credentials — local auth requires `NESTGATE_LOCAL_AUTH_HASH` (argon2)
+- `call_security_primal()` evolved to real Unix socket IPC (JSON-RPC `auth.authenticate`)
+- `validate_token_signature()` evolved to real HMAC-SHA256 verification
+- `create_workspace_secret()` evolved to HMAC-SHA256 key derivation with OS entropy
+- `create_token()` now produces cryptographically signed tokens
+
+#### Evolved
+- Monitoring `get_metrics()`: all placeholder metrics replaced with real `linux_proc` data
+- MCP `ProtocolHandler` health: real uptime tracking
+- Connection pool health check: validates client handle
+- `sysinfo` disk IOPS fallback improved
+
+#### Fixed
+- Misplaced `#[deprecated]` in `Debug::fmt` chain (syntactically invalid)
+- ZFS dev stub tests expecting hardcoded pool names
+- `parse_bandwidth_unit()` manual strip → `strip_suffix()`
+- Circuit breaker significant drop in scrutinee
+
+#### Reduced
+- `#[allow]` crate-level in nestgate-api: 30 → 26 (removed 4, fixed underlying code)
+
+#### Tests
+- 13 new storage_handlers.rs tests (was 0 — resolve_family_id, round-trip, nested paths)
+- Updated auth tests for argon2 password hashing
+
+### Comprehensive Audit & Evolution (March 27, 2026)
+
+**Tests**: 12,278 passing, 0 failures, 472 ignored  
+**Coverage**: 69.6% line (79,517/114,202 lines)  
+**Clippy**: Clean under `-D warnings`
+
+### Added
+- Multi-filesystem test substrate: ZFS mirror (sda+sdb), btrfs (sdc), xfs (sdd), ext4 (sde) on real HDD
+- `SubstrateTiers` + `SubstrateMount` runtime discovery (fs type from /proc/mounts, rotational from /sys/block)
