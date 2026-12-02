@@ -284,6 +284,7 @@ impl UniversalZfsService for NativeZfsService {
                     "ZFS modules not available".into()
                 }),
                 latency_ms: None,
+                ..HealthCheck::default()
             }],
             last_check: SystemTime::now(),
             metadata: HashMap::new(),

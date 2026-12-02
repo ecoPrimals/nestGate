@@ -161,6 +161,7 @@ impl UniversalZfsService for NativeZfsService {
                     "ZFS is not available".into()
                 }),
                 latency_ms: None,
+                ..HealthCheck::default()
             },
             HealthCheck {
                 name: "pools_accessible".into(),
@@ -171,6 +172,7 @@ impl UniversalZfsService for NativeZfsService {
                     "Cannot access ZFS pools".into()
                 }),
                 latency_ms: None,
+                ..HealthCheck::default()
             },
         ];
 
